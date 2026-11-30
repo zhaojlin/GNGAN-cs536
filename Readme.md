@@ -1,46 +1,72 @@
 # CS 536 Final Project — GN-GAN Reproduction and Extension
 
-This repository is a fork of the official implementation of "Gradient Normalization for Generative Adversarial Networks" (ICCV 2021).
+This repository is a fork of the official implementation of [*Gradient
+Normalization for Generative Adversarial
+Networks*](https://arxiv.org/abs/2109.02235) (ICCV 2021).
 
 ## Project Overview
 
-Our goal is to reproduce the original GN-GAN, compare it with Spectral Normalization (SN-GAN), and investigate a modification to improve computational efficiency.
+This project reproduces the original Gradient Normalization GAN (GN-GAN)
+on CIFAR-10 using the standard DCGAN architecture. We also implement a
+Spectral Normalization GAN (SN-GAN) baseline for comparison and explore
+modifications to the original GN-GAN.
 
-We plan to focus on CIFAR-10 with the standard CNN architecture (DCGAN).
+The project focuses on model performance, including Inception Score (IS)
+and Fréchet Inception Distance (FID), as well as computational
+efficiency.
 
 ## Team Members and Contributions
 
 | Member | GitHub Username | Responsibility |
 |---|---|---|
-| Member A | @zhaojlin | GN-GAN reproduction and environment setup |
-| Member B | @mannan-ab | SN-GAN baseline and comparison |
-| Member C | TBD | GN-GAN modification and extended experiments |
+| Member A | [@zhaojlin](https://github.com/zhaojlin) | GN-GAN reproduction and environment setup |
+| Member B | [@mannan-ab](https://github.com/mannan-ab) | SN-GAN baseline and comparison |
+| Member C | [@akovalc1](https://github.com/akovalc1) | GN-GAN modification and extended experiments |
 
-Contributions will be updated as the project progresses.
+## Individual Contributions
 
-## Planned Experiments
+Each team member maintains an independent feature branch containing
+their implementation, experimental configurations, and relevant results.
 
-1. Reproduce GN-GAN on CIFAR-10.
-2. Compare GN-GAN with SN-GAN.
-3. Evaluate a modified GN-GAN in terms of FID, IS, training time, and GPU memory usage.
+-   [GN-GAN
+    Reproduction](https://github.com/zhaojlin/GNGAN-cs536/tree/feature/gn-baseline)
+-   [SN-GAN
+    Baseline](https://github.com/zhaojlin/GNGAN-cs536/tree/feature/sn-baseline)
+-   [Modified
+    GN-GAN](https://github.com/zhaojlin/GNGAN-cs536/tree/feature/modified-gn)
 
+## Experimental Scope
+
+1.  Reproduce the original GN-GAN on CIFAR-10 using the DCGAN
+    architecture.
+2.  Implement and compare an SN-GAN baseline under comparable
+    experimental settings.
+3.  Explore modifications to GN-GAN and investigate their potential
+    impact on model performance and computational efficiency.
+
+Experimental results and implementation details are documented in the
+corresponding feature branches.
+
+------------------------------------------------------------------------
 
 # Gradient Normalization for Generative Adversarial Networks
 
 Yi-Lun Wu, Hong-Han Shuai, Zhi-Rui Tam, Hong-Yu Chiu
 
-Paper: [https://arxiv.org/abs/2109.02235](https://arxiv.org/abs/2109.02235)
+Paper: https://arxiv.org/abs/2109.02235
 
 This is the official implementation of Gradient Normalized GAN (GN-GAN).
 
 ## Requirements
-- Python 3.8.9
-- Python packages
-    ```sh
-    # update `pip` for installing tensorboard.
-    pip install -U pip setuptools
-    pip install -r requirements.txt
-    ```
+
+-   Python 3.8.9
+-   Python packages
+
+``` sh
+# Update pip for installing tensorboard.
+pip install -U pip setuptools
+pip install -r requirements.txt
+```
 
 ## Datasets
 - CIFAR-10

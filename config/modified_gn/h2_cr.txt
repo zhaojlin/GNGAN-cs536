@@ -1,0 +1,3 @@
+--flagfile=./config/modified_gn/base.txt
+--cr=5
+--logdir=./logs/modified_gn/h2_cr

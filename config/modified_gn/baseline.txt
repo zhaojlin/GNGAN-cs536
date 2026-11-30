@@ -1,0 +1,3 @@
+--flagfile=./config/modified_gn/base.txt
+--seed=0
+--logdir=./logs/modified_gn/baseline

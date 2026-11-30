@@ -3,6 +3,7 @@ import os
 import torch
 
 from absl import app, flags
+import compat  # has to come before pytorch_gan_metrics
 from pytorch_gan_metrics import get_inception_score_and_fid
 
 import train
@@ -23,7 +24,7 @@ def main(argv):
 
     train.set_seed(FLAGS.seed)
 
-    # Load the exact checkpoint requested.
+    # load the checkpoint requested
     ckpt = torch.load(
         FLAGS.checkpoint_path,
         map_location=train.device
@@ -31,19 +32,16 @@ def main(argv):
     print("Checkpoint step:", ckpt["step"])
     print("Generator weights:", FLAGS.weights)
 
-    # Reuse the original generator architecture.
-    generator = train.net_G_models[FLAGS.arch](
-        FLAGS.z_dim, FLAGS.n_classes
-    ).to(train.device)
+    # original generator architecture
+    generator = train.build_generator()
 
     generator.load_state_dict(ckpt[FLAGS.weights])
     generator.eval()
 
-    # Generate the images once, using the original method.
     print("Generating", FLAGS.num_images, "images...")
     images = train.generate_images(generator)
 
-    # Evaluate the same images against both reference sets.
+    # evaluate the same images against both reference sets
     for split in ["train", "test"]:
         stats_path = f"./stats/cifar10.{split}.npz"
 

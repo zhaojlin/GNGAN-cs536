@@ -1,0 +1,3 @@
+--flagfile=./config/modified_gn/base.txt
+--normalization=sg_gn
+--logdir=./logs/modified_gn/sg_gn

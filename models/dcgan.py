@@ -4,23 +4,23 @@ import torch.nn.init as init
 
 
 class Generator(nn.Module):
-    def __init__(self, z_dim, M=4):
+    def __init__(self, z_dim, M=4, ch=64):
         super().__init__()
         self.M = M
-        self.linear = nn.Linear(z_dim, M * M * 512)
+        self.linear = nn.Linear(z_dim, M * M * ch * 8)
         self.main = nn.Sequential(
-            nn.BatchNorm2d(512),
+            nn.BatchNorm2d(ch * 8),
             nn.ReLU(True),
-            nn.ConvTranspose2d(512, 256, kernel_size=4, stride=2, padding=1),
-            nn.BatchNorm2d(256),
+            nn.ConvTranspose2d(ch * 8, ch * 4, kernel_size=4, stride=2, padding=1),
+            nn.BatchNorm2d(ch * 4),
             nn.ReLU(True),
-            nn.ConvTranspose2d(256, 128, kernel_size=4, stride=2, padding=1),
-            nn.BatchNorm2d(128),
+            nn.ConvTranspose2d(ch * 4, ch * 2, kernel_size=4, stride=2, padding=1),
+            nn.BatchNorm2d(ch * 2),
             nn.ReLU(True),
-            nn.ConvTranspose2d(128, 64, kernel_size=4, stride=2, padding=1),
-            nn.BatchNorm2d(64),
+            nn.ConvTranspose2d(ch * 2, ch, kernel_size=4, stride=2, padding=1),
+            nn.BatchNorm2d(ch),
             nn.ReLU(True),
-            nn.ConvTranspose2d(64, 3, kernel_size=3, stride=1, padding=1),
+            nn.ConvTranspose2d(ch, 3, kernel_size=3, stride=1, padding=1),
             nn.Tanh())
         self.initialize()
 
@@ -38,31 +38,31 @@ class Generator(nn.Module):
 
 
 class Discriminator(nn.Module):
-    def __init__(self, M=32):
+    def __init__(self, M=32, ch=64):
         super().__init__()
         self.M = M
 
         self.main = nn.Sequential(
             # M
-            nn.Conv2d(3, 64, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(3, ch, kernel_size=3, stride=1, padding=1),
             nn.LeakyReLU(0.1, inplace=True),
-            nn.Conv2d(64, 128, kernel_size=4, stride=2, padding=1),
+            nn.Conv2d(ch, ch * 2, kernel_size=4, stride=2, padding=1),
             nn.LeakyReLU(0.1, inplace=True),
             # M / 2
-            nn.Conv2d(128, 128, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(ch * 2, ch * 2, kernel_size=3, stride=1, padding=1),
             nn.LeakyReLU(0.1, inplace=True),
-            nn.Conv2d(128, 256, kernel_size=4, stride=2, padding=1),
+            nn.Conv2d(ch * 2, ch * 4, kernel_size=4, stride=2, padding=1),
             nn.LeakyReLU(0.1, inplace=True),
             # M / 4
-            nn.Conv2d(256, 256, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(ch * 4, ch * 4, kernel_size=3, stride=1, padding=1),
             nn.LeakyReLU(0.1, inplace=True),
-            nn.Conv2d(256, 512, kernel_size=4, stride=2, padding=1),
+            nn.Conv2d(ch * 4, ch * 8, kernel_size=4, stride=2, padding=1),
             nn.LeakyReLU(0.1, inplace=True),
             # M / 8
-            nn.Conv2d(512, 512, kernel_size=3, stride=1, padding=1),
+            nn.Conv2d(ch * 8, ch * 8, kernel_size=3, stride=1, padding=1),
             nn.LeakyReLU(0.1, inplace=True))
 
-        self.linear = nn.Linear(M // 8 * M // 8 * 512, 1)
+        self.linear = nn.Linear(M // 8 * M // 8 * ch * 8, 1)
         self.initialize()
 
     def initialize(self):
@@ -92,20 +92,20 @@ class Discriminator(nn.Module):
 
 
 class Generator32(Generator):
-    def __init__(self, z_dim, *args):
-        super().__init__(z_dim, M=4)
+    def __init__(self, z_dim, *args, ch=64):
+        super().__init__(z_dim, M=4, ch=ch)
 
 
 class Generator48(Generator):
-    def __init__(self, z_dim, *args):
-        super().__init__(z_dim, M=6)
+    def __init__(self, z_dim, *args, ch=64):
+        super().__init__(z_dim, M=6, ch=ch)
 
 
 class Discriminator32(Discriminator):
-    def __init__(self, *args):
-        super().__init__(M=32)
+    def __init__(self, *args, ch=64):
+        super().__init__(M=32, ch=ch)
 
 
 class Discriminator48(Discriminator):
-    def __init__(self, *args):
-        super().__init__(M=48)
+    def __init__(self, *args, ch=64):
+        super().__init__(M=48, ch=ch)

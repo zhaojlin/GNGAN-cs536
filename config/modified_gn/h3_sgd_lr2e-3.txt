@@ -1,0 +1,5 @@
+--flagfile=./config/modified_gn/base.txt
+--optimizer=sgd
+--lr_G=0.002
+--lr_D=0.002
+--logdir=./logs/modified_gn/h3_sgd_lr2e-3

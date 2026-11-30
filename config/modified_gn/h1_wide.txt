@@ -1,0 +1,3 @@
+--flagfile=./config/modified_gn/base.txt
+--base_ch=128
+--logdir=./logs/modified_gn/h1_wide

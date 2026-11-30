@@ -1,0 +1,3 @@
+--flagfile=./config/modified_gn/base.txt
+--optimizer=rmsprop
+--logdir=./logs/modified_gn/h3_rmsprop

@@ -1,6 +1,7 @@
 import os
 import json
 import math
+import time
 
 import torch
 import torch.optim as optim
@@ -9,12 +10,13 @@ from torchvision import transforms
 from torchvision.utils import make_grid, save_image
 from tensorboardX import SummaryWriter
 from tqdm import trange
+import compat  # has to come before pytorch_gan_metrics
 from pytorch_gan_metrics import get_inception_score_and_fid
 
 from datasets import get_dataset
 from losses import HingeLoss, BCEWithLogits, Wasserstein
 from models import resnet, dcgan, biggan
-from models.gradnorm import normalize_gradient
+from models.gradnorm import normalize_gradient, normalize_gradient_sg
 from utils import ema, save_images, infiniteloop, set_seed, module_no_grad
 
 
@@ -65,6 +67,13 @@ flags.DEFINE_integer('n_dis', 5, "update Generator every this steps")
 flags.DEFINE_integer('z_dim', 128, "latent space dimension")
 flags.DEFINE_float('cr', 0, "weight for consistency regularization")
 flags.DEFINE_integer('seed', 0, "random seed")
+# modification / hypothesis experiments
+flags.DEFINE_enum('normalization', 'gn', ['gn', 'sg_gn', 'sn'],
+                  "discriminator normalization")
+flags.DEFINE_integer('base_ch', 64, "width of G and D (dcgan only)")
+flags.DEFINE_enum('optimizer', 'adam', ['adam', 'sgd', 'rmsprop'],
+                  "optimizer used for both G and D")
+flags.DEFINE_float('momentum', 0.0, "momentum for sgd")
 # conditional
 flags.DEFINE_integer('n_classes', 1, 'the number of classes in dataset')
 # ema
@@ -83,6 +92,62 @@ flags.DEFINE_string('logdir', './logs/GN-GAN_CIFAR10_RES_0', 'log folder')
 device = torch.device('cuda:0')
 
 
+def width_kwargs():
+    if FLAGS.arch.startswith('dcgan'):
+        return {'ch': FLAGS.base_ch}
+    if FLAGS.base_ch != 64:
+        raise ValueError('--base_ch is only supported for dcgan')
+    return {}
+
+
+def build_generator():
+    return net_G_models[FLAGS.arch](
+        FLAGS.z_dim, FLAGS.n_classes, **width_kwargs()).to(device)
+
+
+def build_discriminator():
+    net_D = net_D_models[FLAGS.arch](
+        FLAGS.n_classes, **width_kwargs()).to(device)
+    if FLAGS.normalization == 'sn':
+        for layer in net_D.modules():
+            if isinstance(layer, (torch.nn.Conv2d, torch.nn.Linear)):
+                torch.nn.utils.spectral_norm(layer)
+    return net_D
+
+
+def discriminator_score(net_D, x, y=None):
+    if FLAGS.normalization == 'sn':
+        return net_D(x, y=y)
+    if FLAGS.normalization == 'sg_gn':
+        return normalize_gradient_sg(net_D, x, y=y)
+    return normalize_gradient(net_D, x, y=y)
+
+
+def build_optimizer(params, lr):
+    if FLAGS.optimizer == 'sgd':
+        return optim.SGD(params, lr=lr, momentum=FLAGS.momentum)
+    if FLAGS.optimizer == 'rmsprop':
+        return optim.RMSprop(params, lr=lr, alpha=0.9)
+    return optim.Adam(params, lr=lr, betas=FLAGS.betas)
+
+
+def d_diagnostics(net_D, x, y):
+    # D stats on one real batch, only for logging
+    x = x.detach().clone().requires_grad_(True)
+    training = net_D.training
+    net_D.eval()
+    f = net_D(x, y=y)
+    grad = torch.autograd.grad(f.sum(), x)[0]
+    net_D.train(training)
+    grad_norm = grad.flatten(1).norm(dim=1)
+    last = [m for m in net_D.modules() if isinstance(m, torch.nn.Linear)][-1]
+    return {
+        'D_raw_abs_f': f.abs().mean().item(),
+        'D_raw_grad_norm': grad_norm.mean().item(),
+        'D_last_weight_norm': last.weight.norm().item(),
+    }
+
+
 def generate_images(net_G):
     images = []
     with torch.no_grad():
@@ -98,7 +163,7 @@ def generate_images(net_G):
 
 
 def eval_save():
-    net_G = net_G_models[FLAGS.arch](FLAGS.z_dim, FLAGS.n_classes).to(device)
+    net_G = build_generator()
     ckpt = torch.load(os.path.join(FLAGS.logdir, 'best_model.pt'))
     net_G.load_state_dict(ckpt['net_G'])
 
@@ -132,7 +197,7 @@ def consistency_loss(net_D, real, y_real, pred_real,
     for idx, img in enumerate(aug_real):
         aug_real[idx] = transform(img)
     aug_real = aug_real.to(device)
-    pred_aug = normalize_gradient(net_D, aug_real, y=y_real)
+    pred_aug = discriminator_score(net_D, aug_real, y=y_real)
     loss = ((pred_aug - pred_real) ** 2).mean()
     return loss
 
@@ -148,9 +213,9 @@ def train():
     looper = infiniteloop(dataloader)
 
     # model
-    net_G = net_G_models[FLAGS.arch](FLAGS.z_dim, FLAGS.n_classes).to(device)
-    ema_G = net_G_models[FLAGS.arch](FLAGS.z_dim, FLAGS.n_classes).to(device)
-    net_D = net_D_models[FLAGS.arch](FLAGS.n_classes).to(device)
+    net_G = build_generator()
+    ema_G = build_generator()
+    net_D = build_discriminator()
 
     # ema
     ema(net_G, ema_G, decay=0)
@@ -159,8 +224,8 @@ def train():
     loss_fn = loss_fns[FLAGS.loss]()
 
     # optimizer
-    optim_G = optim.Adam(net_G.parameters(), lr=FLAGS.lr_G, betas=FLAGS.betas)
-    optim_D = optim.Adam(net_D.parameters(), lr=FLAGS.lr_D, betas=FLAGS.betas)
+    optim_G = build_optimizer(net_G.parameters(), FLAGS.lr_G)
+    optim_D = build_optimizer(net_D.parameters(), FLAGS.lr_D)
 
     # scheduler
     def decay_rate(step):
@@ -177,7 +242,13 @@ def train():
         G_size += param.data.nelement()
     print('D params: %d, G params: %d' % (D_size, G_size))
 
+    latest_path = os.path.join(FLAGS.logdir, 'model.pt')
+    if not FLAGS.resume and os.path.exists(latest_path):
+        raise RuntimeError(
+            f'{latest_path} exists: use --resume or choose a new --logdir')
+
     writer = SummaryWriter(FLAGS.logdir)
+    train_seconds, peak_mem_mb = 0.0, 0.0
     if FLAGS.resume:
         ckpt = torch.load(os.path.join(FLAGS.logdir, 'model.pt'))
         net_G.load_state_dict(ckpt['net_G'])
@@ -192,6 +263,8 @@ def train():
         # start value
         start = ckpt['step'] + 1
         best_IS, best_FID = ckpt['best_IS'], ckpt['best_FID']
+        train_seconds = ckpt.get('train_seconds', 0.0)
+        peak_mem_mb = ckpt.get('peak_mem_mb', 0.0)
         del ckpt
     else:
         # sample fixed z
@@ -201,13 +274,15 @@ def train():
         # start value
         start, best_IS, best_FID = 1, 0, 999
 
-        os.makedirs(os.path.join(FLAGS.logdir, 'sample'))
+        os.makedirs(os.path.join(FLAGS.logdir, 'sample'), exist_ok=True)
         with open(os.path.join(FLAGS.logdir, "flagfile.txt"), 'w') as f:
             f.write(FLAGS.flags_into_string())
         real = next(iter(dataloader))[0][:FLAGS.sample_size]
         writer.add_image('real_sample', make_grid((real + 1) / 2))
         writer.flush()
 
+    torch.cuda.reset_peak_memory_stats()
+    segment_start = time.monotonic()
     with trange(start, FLAGS.total_steps + 1, ncols=0,
                 initial=start - 1, total=FLAGS.total_steps) as pbar:
         for step in pbar:
@@ -232,7 +307,7 @@ def train():
                     x_fake = net_G(z_, y_fake).detach()
                 x_real_fake = torch.cat([x_real, x_fake], dim=0)
                 y_real_fake = torch.cat([y_real, y_fake], dim=0)
-                pred = normalize_gradient(net_D, x_real_fake, y=y_real_fake)
+                pred = discriminator_score(net_D, x_real_fake, y=y_real_fake)
                 pred_real, pred_fake = torch.split(
                     pred, [x_real.shape[0], x_fake.shape[0]])
 
@@ -272,7 +347,7 @@ def train():
                 y_ = torch.randint(
                     FLAGS.n_classes, (FLAGS.batch_size_G,)).to(device)
                 fake = net_G(z_, y_)
-                pred_fake = normalize_gradient(net_D, fake, y=y_)
+                pred_fake = discriminator_score(net_D, fake, y=y_)
                 loss = loss_fn(pred_fake)
                 loss.backward()
                 optim_G.step()
@@ -303,6 +378,12 @@ def train():
 
             # evaluate IS, FID and save model
             if step == 1 or step % FLAGS.eval_step == 0:
+                # don't count evaluation in training time
+                torch.cuda.synchronize()
+                train_seconds += time.monotonic() - segment_start
+                peak_mem_mb = max(
+                    peak_mem_mb, torch.cuda.max_memory_allocated() / 2**20)
+                diagnostics = d_diagnostics(net_D, x_real, y_real)
                 (IS, IS_std), FID = evaluate(net_G)
                 (IS_ema, IS_std_ema), FID_ema = evaluate(ema_G)
                 if not math.isnan(FID) and not math.isnan(best_FID):
@@ -325,6 +406,8 @@ def train():
                     'best_IS': best_IS,
                     'best_FID': best_FID,
                     'step': step,
+                    'train_seconds': train_seconds,
+                    'peak_mem_mb': peak_mem_mb,
                 }
                 if step == 1 or step % FLAGS.save_step == 0:
                     torch.save(
@@ -332,7 +415,9 @@ def train():
                 if save_as_best:
                     torch.save(
                         ckpt, os.path.join(FLAGS.logdir, 'best_model.pt'))
-                torch.save(ckpt, os.path.join(FLAGS.logdir, 'model.pt'))
+                # save to a temp file first in case Colab disconnects
+                torch.save(ckpt, latest_path + '.tmp')
+                os.replace(latest_path + '.tmp', latest_path)
                 metrics = {
                     'IS': IS,
                     'IS_std': IS_std,
@@ -340,9 +425,15 @@ def train():
                     'IS_EMA': IS_ema,
                     'IS_std_EMA': IS_std_ema,
                     'FID_EMA': FID_ema,
+                    'train_seconds': train_seconds,
+                    'sec_per_step': train_seconds / step,
+                    'peak_mem_mb': peak_mem_mb,
+                    'gpu': torch.cuda.get_device_name(0),
+                    **diagnostics,
                 }
                 for name, value in metrics.items():
-                    writer.add_scalar(name, value, step)
+                    if name != 'gpu':
+                        writer.add_scalar(name, value, step)
                 writer.flush()
                 with open(os.path.join(FLAGS.logdir, 'eval.txt'), 'a') as f:
                     metrics['step'] = step
@@ -354,6 +445,8 @@ def train():
                     f"FID: {FID:.3f}, "
                     f"IS_EMA: {IS_ema:6.3f}({IS_std_ema:.3f}), "
                     f"FID_EMA: {FID_ema:.3f}")
+                torch.cuda.reset_peak_memory_stats()
+                segment_start = time.monotonic()
     writer.close()
 
 

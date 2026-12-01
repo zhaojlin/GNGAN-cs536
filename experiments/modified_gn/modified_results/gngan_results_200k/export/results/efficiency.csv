@@ -1,0 +1,3 @@
+run,last_step,train_hours,sec_per_step,peak_mem_MB,gpu
+baseline_200k,200000,5.479,0.09861,1076.8,Quadro RTX 6000
+sg_gn_200k,200000,3.27,0.05885,490.9,Quadro RTX 6000

@@ -1,0 +1,3 @@
+model,weights,step,IS_50k,IS_std_50k,FID_train_50k,FID_test_10k
+h1_narrow,net_G,50000,7.3162,0.1001,26.0668,29.9494
+h1_narrow,ema_G,50000,7.7587,0.1043,21.4058,25.2783

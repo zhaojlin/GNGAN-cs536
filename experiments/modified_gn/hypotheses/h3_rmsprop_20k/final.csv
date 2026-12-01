@@ -1,0 +1,3 @@
+model,weights,step,IS_50k,IS_std_50k,FID_train_50k,FID_test_10k
+h3_rmsprop,net_G,20000,7.0193,0.0854,31.7298,35.6455
+h3_rmsprop,ema_G,20000,7.0151,0.1481,38.7727,42.9167

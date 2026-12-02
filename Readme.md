@@ -35,19 +35,42 @@ The following results summarize the current GN-GAN and SN-GAN experiments on CIF
 | SN-GAN Best G | 200k | 7.7857 | 16.7694 | 20.8075 |
 | SN-GAN Final G | 200k | 7.7857 | 16.7693 | 20.8078 |
 | SN-GAN Final EMA | 200k | **8.0320** | **15.7323** | **19.6835** |
-| Modified GN-GAN | — | Pending | Pending | Pending |
+| Modified GN-GAN (SG-GN) Final G | 200k | 7.6416 | 24.0000 | 28.0247 |
+| Modified GN-GAN (SG-GN) Final EMA | 200k | 7.5495 | 22.6399 | 26.8626 |
+
 
 **Current observation:** Comparing the final EMA checkpoints, SN-GAN achieves a higher IS and lower FID than GN-GAN in these runs. The difference is modest: IS improves from 7.8877 to 8.0320, while FID decreases from 16.2115 to 15.7323 on the training statistics and from 20.1145 to 19.6835 on the test statistics. This is an observation from the current experiments, not a multi-seed statistical conclusion.
 
 **Evaluation protocol:** IS is reported using 50,000 generated images; FID against the training statistics uses 50,000 generated images; FID against the test statistics uses 10,000 generated images. Keep these evaluation settings consistent when adding further results.
 
-**Modified GN-GAN:** The implementation and experiment configurations are available in the [Modified GN-GAN branch](https://github.com/zhaojlin/GNGAN-cs536/tree/feature/modified-gn). Quantitative results have not yet been added to this summary.
+## Modified GN-GAN and Hypothesis Tests
+
+**Modification (stop-gradient GN, SG-GN):** GN divides the discriminator output by its input-gradient norm, which needs double backpropagation. SG-GN treats that norm as a constant, `f / (stopgrad(||grad f||) + |f|)`. The forward output is unchanged, but the second backward pass is skipped.
+
+| Model (width 64) | ms / step | Peak memory (MB) |
+|---|---:|---:|
+| GN-GAN baseline | 95.7 | 1062 |
+| SG-GN | **56.8** | 473 |
+| SN-GAN | 45.2 | 453 |
+
+SG-GN is 41% faster and uses 55% less memory than GN, but it does not match GN on quality. After 200k steps its final EMA scores are IS 7.5495 and FID 22.6399 (train) / 26.8626 (test), compared with FID 16.2115 / 20.1145 for the reproduced GN-GAN. The same gap appears during training, where SG-GN stays about 5 FID points above our own GN baseline from roughly 25k steps onward (10k-image scores). Its discriminator weights and input-gradient norms grow without bound (last-layer weight norm about 480 vs. about 18).
+
+**Hypothesis tests:** each test changes one setting and is compared with a baseline of the same length. A change counts only if it exceeds twice the FID gap between two baseline seeds. H1 uses 50k steps (EMA generator, 10k-image FID). H2 and H3 use 20k steps (generator, 50k-image FID).
+
+| Hypothesis | Change | Baseline FID | Test FID | Change | Noise threshold | Confirmed? |
+|---|---|---:|---:|---:|---:|---|
+| H1: larger model | width 64 → 128 | 23.67 | 20.15 | -3.52 | 12.5 | No |
+| H1: smaller model | width 64 → 32 | 23.67 | 23.98 | +0.31 | 12.5 | No |
+| H2: more regularization | consistency regularization (weight 5) | 33.64 | 30.23 | -3.41 | 14.5 | No |
+| H3: different optimizer | Adam → RMSprop | 33.64 | 31.73 | -1.91 | 14.5 | No |
+
+**Current observation:** The wide model has a lower FID at every checkpoint, but it costs 3.2x the time and 3.3x the memory of the baseline, and its gain is smaller than the noise threshold. Consistency regularization and RMSprop learn faster early on and end slightly better, also within noise. These are single-seed results from short runs, so they are not directly comparable with the 200k results above and are not a multi-seed statistical conclusion.
 
 Detailed results:
 - [GN-GAN results](https://github.com/zhaojlin/GNGAN-cs536/blob/feature/gn-baseline/experiments/gn_baseline/results.csv)
 - [SN-GAN results](https://github.com/zhaojlin/GNGAN-cs536/blob/feature/sn-baseline/Part_B_GitHub_Upload/experiments/sn_baseline/results.csv)
 - [SN-GAN comparison table](https://github.com/zhaojlin/GNGAN-cs536/blob/feature/sn-baseline/Part_B_GitHub_Upload/experiments/sn_baseline/comparison.csv)
-
+- [Modified GN-GAN experiemnts](https://github.com/zhaojlin/GNGAN-cs536/blob/feature/modified-gn/experiments/modified_gn/modified_results/gngan_results_200k/gngan_logs/sg_gn_200k/final.csv)
 
 ## Individual Contributions
 
